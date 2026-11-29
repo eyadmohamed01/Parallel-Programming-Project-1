@@ -5,6 +5,146 @@
 
 namespace dnn {
 
+Network::Network(std::vector<std::tuple<std::vector<std::vector<double>>, std::vector<double>, ActivationFunction*>> layerParameters, LossFunction* lossFunction) : ownedLossFunction(lossFunction){
+    for(std::size_t i = 0; i < layerParameters.size(); i++){
+        if(std::get<0>(layerParameters[i]).empty()){
+            for(std::size_t j = 0; j < layerParameters.size(); j++){
+                delete std::get<2>(layerParameters[j]);
+            }
+            delete ownedLossFunction;
+            throw std::invalid_argument{"Layer without weights"};
+        }
+    }
+
+    for(std::size_t i = 0; i < layerParameters.size(); i++){
+        std::vector<std::vector<double>> & weights = std:: get<0>(layerParameters[i]);
+        Layer* layer = new Layer(layers.size(), nextSeed, weights[0].size(), weights.size(), std::get<2>(layerParameters[i]));
+
+        nextSeed++;
+
+        layer->setParameters(weights, std::get<1>(layerParameters[i]));
+        layers.push_back(layer);
+
+    }
+
+}
+
+Network::~Network(){
+    for(std::size_t i = 0; i < layers.size(); i++){
+        delete layers[i];
+    }
+    delete ownedLossFunction;
+}
+
+Network& Network::addLayer(uint64_t inputDim, uint64_t outputDim, ActivationFunction* activationFunction){
+    Layer* layer = new Layer(layers.size(), nextSeed, inputDim, outputDim, activationFunction);
+    nextSeed++;
+    layer->init();
+    layers.push_back(layer);
+    return *this;
+} 
+
+const std::vector<double>&Network::getLayerInput(uint64_t layerIndex) const{
+    if(layerIndex == 0){
+        return initialInput;
+    }
+    return layers.at(layerIndex - 1) ->getActivationOutput();
+}
+
+void Network::fullForwardPropagation(const std::vector<double>& input){
+
+    initialInput = input;
+    for(std::size_t i = 0; i < layers.size(); i++){
+        layers[i]->forwardPropagation(getLayerInput(i));
+    }
+
+    if(layers.empty()){
+        output =initialInput;
+    } else{
+        output = layers.back()->getActivationOutput();
+    }
+
+}
+
+void Network::fullBackwardPropagation(const std::vector<double>& predictedOutput, const std::vector<double>& actualOutput){
+
+    if(ownedLossFunction == nullptr){
+        throw std::logic_error{"No loss function assigned"};
+    }
+
+    std::vector<double> dACurrent = ownedLossFunction ->getGradient(predictedOutput, actualOutput);
+
+    for(int i = static_cast<int>(layers.size()) -1; i >= 0; i--){
+        layers[i]->backwardPropagation(dACurrent, getLayerInput(i));
+        dACurrent = layers[i]->getDPreviousLayerOutput();
+    }
+}
+
+void Network::trainBatch(const std::vector<std::vector<double>>& inputs, const std::vector<std::vector<double>>& actualOutputs, std::size_t batchSize, int epochs, double learningRate){
+
+    if(ownedLossFunction == nullptr){
+        throw std::logic_error{"No loss function assigned"};
+    }
+
+    if(inputs.empty() || inputs.size() != actualOutputs.size()){
+        throw std::invalid_argument{"Inputs and actualOutputs must be same size and not be empty"};
+    }
+
+    if(batchSize == 0){
+        throw std::invalid_argument{"Batch size can not be zero"};
+    }
+
+    costHistory.clear();
+    accuracyHistory.clear();
+
+    for(int epoch = 0; epoch < epochs; epoch++){
+        double epochCost = 0.0;
+        double epochAccuracy = 0.0;
+
+        for(std::size_t i = 0; i < inputs.size(); i++){
+            fullForwardPropagation(inputs[i]);
+            epochCost = epochCost + ownedLossFunction->getCostValue(output, actualOutputs[i]);
+            epochAccuracy = epochAccuracy + ownedLossFunction-> getAccuracyValue(output, actualOutputs[i]);
+            fullBackwardPropagation(output, actualOutputs[i]);
+
+            if(i%batchSize == 0){
+                for(std::size_t j = 0; j < layers.size(); j++){
+                    layers[j]->commitToWeights(learningRate);
+                }
+            }
+        }
+
+        for(std::size_t j =0; j < layers.size(); j++){
+            layers[j]->commitToWeights(learningRate);
+        }
+
+        costHistory.push_back(epochCost / inputs.size());
+        accuracyHistory.push_back(epochAccuracy / inputs.size());
+
+    }
+
+}
+double Network::computeAccuracy(const std::vector<std::vector<double>>& inputs, const std::vector<std::vector<double>>& actualOutputs){
+
+    if(ownedLossFunction == nullptr){
+        throw std::logic_error{"No loss function assigned"};
+    }
+
+    if(inputs.empty()|| inputs.size() != actualOutputs.size()){
+        throw std::invalid_argument{"Inputs and actualOutputs must be same size and not be empty"};
+    }
+
+    double totalCorrect = 0.0;
+    for(std::size_t i= 0; i < inputs.size(); i++){
+        fullForwardPropagation(inputs[i]);
+        totalCorrect = totalCorrect + ownedLossFunction->getAccuracyValue(output, actualOutputs[i]);
+    }
+
+    return totalCorrect / inputs.size();
+}
+
+
+
 void Network::setLossFunction(LossFunction* lossFunction) {
     delete this->ownedLossFunction;
     this->ownedLossFunction = lossFunction;
