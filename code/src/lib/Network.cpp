@@ -33,7 +33,24 @@ Network::Network(std::vector<std::tuple<std::vector<std::vector<double>>, std::v
 
     for(std::size_t i = 0; i < layerParameters.size(); i++){
         std::vector<std::vector<double>> & weights = std:: get<0>(layerParameters[i]);
-        Layer* layer = new Layer(layers.size(), nextSeed, weights[0].size(), weights.size(), std::get<2>(layerParameters[i]));
+        Layer* layer = nullptr;
+        try{
+            layer = new Layer(layers.size(), nextSeed, weights[0].size(), weights.size(), std::get<2>(layerParameters[i]));
+            std::get<2>(layerParameters[i]) = nullptr; 
+            nextSeed++;
+            layer->setParameters(weights, std::get<1>(layerParameters[i]));
+            layers.push_back(layer);
+        } catch (const std::exception& e){
+            delete layer;
+            for(std::size_t j = 0; j < layerParameters.size(); j++){
+                delete layers[j];
+            }
+            for(std::size_t j = 0; j < layerParameters.size(); j++){
+                delete std::get<2>(layerParameters[j]);
+            }
+            delete ownedLossFunction;
+            throw;
+        }
 
         nextSeed++;
 
@@ -52,10 +69,22 @@ Network::~Network(){
 }
 
 Network& Network::addLayer(uint64_t inputDim, uint64_t outputDim, ActivationFunction* activationFunction){
-    Layer* layer = new Layer(layers.size(), nextSeed, inputDim, outputDim, activationFunction);
+    Layer* layer = nullptr;
+    try{
+        layer = new Layer(layers.size(), nextSeed, inputDim, outputDim, activationFunction);
+    } catch (const std::exception& e){
+        delete activationFunction;
+        throw;
+    }
     nextSeed++;
-    layer->init();
-    layers.push_back(layer);
+    try{
+        layer->init();
+        layers.push_back(layer);
+    } catch(const std::exception& e){
+        delete layer;
+        throw;
+    }
+    
     return *this;
 } 
 
