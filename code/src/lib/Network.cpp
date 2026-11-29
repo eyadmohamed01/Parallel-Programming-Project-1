@@ -5,6 +5,21 @@
 
 namespace dnn {
 
+
+static void checkSizes(const std::vector<Layer*>& layers, const std::vector<std::vector<double>>& inputs, const std::vector<std::vector<double>>& actualOutputs){
+    if(layers.empty()){
+        return;
+    }
+    const std::vector<std::vector<double>>& firstLayerWeights = layers[0]->getWeights();
+    std::size_t inputSize = firstLayerWeights.empty() ? 0 : firstLayerWeights[0].size();
+    std::size_t outputSize = layers.back() -> getBias().size();
+    for(std::size_t i = 0; i< inputs.size(); i++){
+        if(inputs[i].size() < inputSize || actualOutputs[i].size() < outputSize){
+            throw std::invalid_argument{"Input or output smaller than layer"};
+        }
+    }
+}
+
 Network::Network(std::vector<std::tuple<std::vector<std::vector<double>>, std::vector<double>, ActivationFunction*>> layerParameters, LossFunction* lossFunction) : ownedLossFunction(lossFunction){
     for(std::size_t i = 0; i < layerParameters.size(); i++){
         if(std::get<0>(layerParameters[i]).empty()){
@@ -93,6 +108,7 @@ void Network::trainBatch(const std::vector<std::vector<double>>& inputs, const s
     if(batchSize == 0){
         throw std::invalid_argument{"Batch size can not be zero"};
     }
+    checkSizes(layers, inputs, actualOutputs);
 
     costHistory.clear();
     accuracyHistory.clear();
@@ -133,6 +149,8 @@ double Network::computeAccuracy(const std::vector<std::vector<double>>& inputs, 
     if(inputs.empty()|| inputs.size() != actualOutputs.size()){
         throw std::invalid_argument{"Inputs and actualOutputs must be same size and not be empty"};
     }
+
+    checkSizes(layers, inputs, actualOutputs);
 
     double totalCorrect = 0.0;
     for(std::size_t i= 0; i < inputs.size(); i++){
